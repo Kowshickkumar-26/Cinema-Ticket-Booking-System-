@@ -1,0 +1,359 @@
+package java_program;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+/* ========================= MAIN APPLICATION ========================= */
+public class CinemaApp {
+
+    static final Scanner scanner = new Scanner(System.in);
+    static final Map<String, Movie> movies = new LinkedHashMap<>();
+    static final Map<String, Screen> screens = new LinkedHashMap<>();
+    static final Map<String, Show> shows = new LinkedHashMap<>();
+    static final Map<String, Customer> customers = new LinkedHashMap<>();
+    static final Map<String, Booking> bookings = new LinkedHashMap<>();
+    static final Map<String, ConcessionOrder> concessions = new LinkedHashMap<>();
+
+    static final DateTimeFormatter dtf =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    static final double TAX_PERCENT = 18.0;
+
+    public static void main(String[] args) {
+
+        seedSampleData();
+
+        while (true) {
+            printMenu();
+            int choice = readInt("Choose an option: ");
+
+            switch (choice) {
+                case 1 -> addMovie();
+                case 2 -> scheduleShow();
+                case 3 -> addCustomer();
+                case 4 -> bookSeats();
+                case 5 -> cancelBooking();
+                case 6 -> orderConcessions();
+                case 7 -> displayShowsAndAvailability();
+                case 8 -> {
+                    System.out.println("Exiting. Goodbye!");
+                    return;
+                }
+                default -> System.out.println("Invalid option.");
+            }
+        }
+    }
+
+    /* ========================= MENU ========================= */
+    static void printMenu() {
+        System.out.println("\n--- Cinema Ticketing Menu ---");
+        System.out.println("1. Add Movie");
+        System.out.println("2. Schedule Show");
+        System.out.println("3. Add Customer");
+        System.out.println("4. Book Seats");
+        System.out.println("5. Cancel Booking");
+        System.out.println("6. Order Concessions");
+        System.out.println("7. Display Shows & Availability");
+        System.out.println("8. Exit");
+    }
+
+    /* ========================= MOVIE ========================= */
+    static void addMovie() {
+        String id = readNonEmptyString("Movie ID: ");
+        String title = readNonEmptyString("Title: ");
+        int duration = readInt("Duration (minutes): ");
+        String genre = readNonEmptyString("Genre: ");
+        movies.put(id, new Movie(id, title, duration, genre));
+        System.out.println("Movie added successfully.");
+    }
+
+    /* ========================= SHOW ========================= */
+    static void scheduleShow() {
+
+        if (movies.isEmpty()) {
+            System.out.println("No movies available.");
+            return;
+        }
+
+        String showId = readNonEmptyString("Show ID: ");
+        movies.values().forEach(m ->
+                System.out.println(m.getId() + " - " + m.getTitle()));
+
+        Movie movie = movies.get(readNonEmptyString("Movie ID: "));
+        if (movie == null) {
+            System.out.println("Invalid movie.");
+            return;
+        }
+
+        if (screens.isEmpty()) createScreen();
+
+        Screen screen = screens.get(readNonEmptyString("Screen ID: "));
+        if (screen == null) {
+            System.out.println("Invalid screen.");
+            return;
+        }
+
+        LocalDateTime start =
+                LocalDateTime.parse(readNonEmptyString("Start time (yyyy-MM-dd HH:mm): "), dtf);
+
+        shows.put(showId, new Show(showId, movie, screen, start));
+        System.out.println("Show scheduled successfully.");
+    }
+
+    static void createScreen() {
+        String id = readNonEmptyString("Screen ID: ");
+        int rows = readInt("Rows: ");
+        int cols = readInt("Seats per row: ");
+        double fare = readDouble("Base fare: ");
+        screens.put(id, new Screen(id, rows, cols, fare));
+    }
+
+    /* ========================= CUSTOMER ========================= */
+    static void addCustomer() {
+        String id = readNonEmptyString("Customer ID: ");
+        String name = readNonEmptyString("Name: ");
+        String phone = readNonEmptyString("Phone: ");
+        customers.put(id, new Customer(id, name, phone));
+        System.out.println("Customer added.");
+    }
+
+    /* ========================= BOOKING ========================= */
+    static void bookSeats() {
+
+        shows.values().forEach(s ->
+                System.out.println(s.getId() + " | " + s.getMovie().getTitle()));
+
+        Show show = shows.get(readNonEmptyString("Show ID: "));
+        if (show == null) return;
+
+        show.printSeatLayout();
+
+        Customer customer = customers.get(readNonEmptyString("Customer ID: "));
+        if (customer == null) return;
+
+        String[] labels = readNonEmptyString("Seats (A1,A2): ").split(",");
+        List<Seat> chosen = new ArrayList<>();
+
+        for (String l : labels) {
+            Seat s = show.getSeatByLabel(l.trim());
+            if (s == null || s.isBooked()) return;
+            chosen.add(s);
+        }
+
+        double fare = chosen.stream().mapToDouble(Seat::getPrice).sum();
+        double tax = fare * TAX_PERCENT / 100;
+        double total = fare + tax;
+
+        Payment payment = new CashPayment(UUID.randomUUID().toString(), total);
+        payment.process();
+
+        chosen.forEach(seat -> seat.setBooked(true));
+
+        Booking booking = new Booking(
+                "BKG-" + (bookings.size() + 1),
+                customer, show, chosen, fare, tax, total, payment
+        );
+
+        bookings.put(booking.getId(), booking);
+        System.out.println(booking.generateReceipt());
+    }
+
+    /* ========================= CANCEL ========================= */
+    static void cancelBooking() {
+        String id = readNonEmptyString("Booking ID: ");
+        Booking b = bookings.remove(id);
+        if (b == null) return;
+        b.getSeats().forEach(s -> s.setBooked(false));
+        System.out.println("Booking cancelled.");
+    }
+
+    /* ========================= CONCESSION ========================= */
+    static void orderConcessions() {
+        List<ConcessionItem> menu = ConcessionItem.getSampleMenu();
+        Map<ConcessionItem, Integer> items = new LinkedHashMap<>();
+
+        for (int i = 0; i < menu.size(); i++)
+            System.out.println((i + 1) + ". " + menu.get(i).getName());
+
+        int choice = readInt("Item number: ");
+        int qty = readInt("Quantity: ");
+        items.put(menu.get(choice - 1), qty);
+
+        ConcessionOrder order =
+                new ConcessionOrder("CON-" + (concessions.size() + 1), items, null);
+        concessions.put(order.getId(), order);
+
+        System.out.println(order.generateReceipt());
+    }
+
+    /* ========================= DISPLAY ========================= */
+    static void displayShowsAndAvailability() {
+        shows.values().forEach(s -> {
+            System.out.println(s.brief());
+            s.printSeatLayout();
+        });
+    }
+
+    /* ========================= INPUT HELPERS ========================= */
+    static String readNonEmptyString(String p) {
+        while (true) {
+            System.out.print(p);
+            String s = scanner.nextLine();
+            if (!s.isEmpty()) return s;
+        }
+    }
+
+    static int readInt(String p) {
+        while (true) {
+            try {
+                System.out.print(p);
+                return Integer.parseInt(scanner.nextLine());
+            } catch (Exception ignored) {}
+        }
+    }
+
+    static double readDouble(String p) {
+        while (true) {
+            try {
+                System.out.print(p);
+                return Double.parseDouble(scanner.nextLine());
+            } catch (Exception ignored) {}
+        }
+    }
+
+    /* ========================= SAMPLE DATA ========================= */
+    static void seedSampleData() {
+        Movie m = new Movie("M1", "The Great Adventure", 120, "Action");
+        movies.put(m.getId(), m);
+        Screen s = new Screen("S1", 4, 6, 150);
+        screens.put(s.getId(), s);
+        Show sh = new Show("SH1", m, s, LocalDateTime.now().plusDays(1));
+        shows.put(sh.getId(), sh);
+        customers.put("C1", new Customer("C1", "Alice", "9876543210"));
+    }
+}
+
+/* ========================= SUPPORT CLASSES ========================= */
+class Movie {
+    private final String id, title, genre;
+    private final int duration;
+    public Movie(String id, String title, int d, String g) {
+        this.id=id; this.title=title; duration=d; genre=g;
+    }
+    public String getId(){return id;}
+    public String getTitle(){return title;}
+}
+
+class Screen {
+    private final String id;
+    private final List<Seat> seats=new ArrayList<>();
+    public Screen(String id,int r,int c,double f){
+        this.id=id;
+        for(int i=0;i<r;i++)
+            for(int j=1;j<=c;j++)
+                seats.add(new Seat(""+(char)('A'+i)+j,(char)('A'+i),j,f+i*10));
+    }
+    public String getId(){return id;}
+    public List<Seat> getSeats(){return seats;}
+}
+
+class Show {
+    private final String id;
+    private final Movie movie;
+    private final Map<String,Seat> seatMap=new LinkedHashMap<>();
+    private final LocalDateTime start;
+    public Show(String id,Movie m,Screen s,LocalDateTime st){
+        this.id=id; movie=m; start=st;
+        s.getSeats().forEach(se->seatMap.put(se.getLabel(),new Seat(se)));
+    }
+    public String getId(){return id;}
+    public Movie getMovie(){return movie;}
+    public Seat getSeatByLabel(String l){return seatMap.get(l.toUpperCase());}
+    public void printSeatLayout(){
+        seatMap.values().forEach(se->
+            System.out.print(se.isBooked()?" X ":" "+se.getNumber()+" "));
+        System.out.println();
+    }
+    public String brief(){return id+" | "+movie.getTitle()+" | "+start;}
+}
+
+class Seat {
+    private final String label;
+    private final char row;
+    private final int number;
+    private final double price;
+    private boolean booked=false;
+    public Seat(String l,char r,int n,double p){
+        label=l; row=r; number=n; price=p;
+    }
+    public Seat(Seat s){this(s.label,s.row,s.number,s.price);}
+    public String getLabel(){return label;}
+    public int getNumber(){return number;}
+    public double getPrice(){return price;}
+    public boolean isBooked(){return booked;}
+    public void setBooked(boolean b){booked=b;}
+}
+
+class Customer {
+    private final String id,name,phone;
+    public Customer(String i,String n,String p){id=i;name=n;phone=p;}
+    public String getName(){return name;}
+}
+
+class Booking {
+    private final String id;
+    private final Customer customer;
+    private final Show show;
+    private final List<Seat> seats;
+    private final double total;
+    private final Payment payment;
+    public Booking(String i,Customer c,Show s,List<Seat> se,double f,double t,double tot,Payment p){
+        id=i; customer=c; show=s; seats=se; total=tot; payment=p;
+    }
+    public String getId(){return id;}
+    public List<Seat> getSeats(){return seats;}
+    public String generateReceipt(){
+        return "Booking "+id+" | Customer "+customer.getName()+" | Paid "+total;
+    }
+}
+
+class ConcessionItem {
+    private final String name;
+    private final double price;
+    public ConcessionItem(String n,double p){name=n;price=p;}
+    public String getName(){return name;}
+    public double getPrice(){return price;}
+    static List<ConcessionItem> getSampleMenu(){
+        return List.of(
+            new ConcessionItem("Popcorn",80),
+            new ConcessionItem("Cold Drink",60)
+        );
+    }
+}
+
+class ConcessionOrder {
+    private final String id;
+    private final Map<ConcessionItem,Integer> items;
+    public ConcessionOrder(String i,Map<ConcessionItem,Integer> it,Booking b){
+        id=i; items=it;
+    }
+    public String getId(){return id;}
+    public String generateReceipt(){return "Concession Order "+id;}
+}
+
+enum PaymentStatus { SUCCESS, FAILED }
+
+abstract class Payment {
+    protected double amount;
+    protected PaymentStatus status;
+    public Payment(double a){amount=a;}
+    public abstract boolean process();
+}
+
+class CashPayment extends Payment {
+    public CashPayment(String id,double a){super(a);}
+    public boolean process(){status=PaymentStatus.SUCCESS; return true;}
+}
+
+
+https://github.com/Kowshickkumar-26/Cinema-Ticket-Booking-System-.git
