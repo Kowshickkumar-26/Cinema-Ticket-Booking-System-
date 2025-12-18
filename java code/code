@@ -356,4 +356,6 @@ class CashPayment extends Payment {
 }
 
 
-https://github.com/Kowshickkumar-26/Cinema-Ticket-Booking-System-.git
+
+git remote add origin https://github.com/Kowshickkumar-26/Cinema-Ticket-Booking-System-.git
+
